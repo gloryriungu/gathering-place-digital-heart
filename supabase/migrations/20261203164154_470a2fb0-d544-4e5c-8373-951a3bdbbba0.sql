@@ -1,0 +1,1 @@
+DROP POLICY IF EXISTS "System can insert digital purchases" ON public.digital_purchases;

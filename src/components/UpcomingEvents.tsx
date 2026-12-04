@@ -1,5 +1,6 @@
 
 import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -22,10 +23,37 @@ interface EventContent {
   };
 }
 
+const fetchEvents = async (): Promise<EventContent[]> => {
+  try {
+    const { data, error } = await supabase
+      .from('media_content')
+      .select('*')
+      .eq('content_type', 'event')
+      .eq('status', 'published')
+      .order('created_at', { ascending: false })
+      .limit(6);
+
+    if (error) {
+      console.error('Error fetching events:', error);
+      return [];
+    }
+    return (data || []) as EventContent[];
+  } catch (error) {
+    console.error('Error fetching events:', error);
+    return [];
+  }
+};
+
 const UpcomingEvents = () => {
-  const [events, setEvents] = useState<EventContent[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { data: events = [], isLoading: loading, refetch } = useQuery({
+    queryKey: ['homepage', 'events'],
+    queryFn: fetchEvents,
+  });
   const [expandedEvents, setExpandedEvents] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!loading) markPageDataReady('events');
+  }, [loading]);
 
   const toggleExpanded = (eventId: string) => {
     setExpandedEvents(prev => {
@@ -40,9 +68,6 @@ const UpcomingEvents = () => {
   };
 
   useEffect(() => {
-    fetchEvents();
-    
-    // Set up real-time subscription
     const channel = supabase
       .channel('events-changes')
       .on(
@@ -54,7 +79,7 @@ const UpcomingEvents = () => {
           filter: "content_type=eq.event"
         },
         () => {
-          fetchEvents();
+          refetch();
         }
       )
       .subscribe();
@@ -62,30 +87,7 @@ const UpcomingEvents = () => {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, []);
-
-  const fetchEvents = async () => {
-    try {
-      const { data, error } = await supabase
-        .from('media_content')
-        .select('*')
-        .eq('content_type', 'event')
-        .eq('status', 'published')
-        .order('created_at', { ascending: false })
-        .limit(6);
-
-      if (error) {
-        console.error('Error fetching events:', error);
-      } else {
-        setEvents((data || []) as EventContent[]);
-      }
-    } catch (error) {
-      console.error('Error fetching events:', error);
-    } finally {
-      setLoading(false);
-      markPageDataReady('events');
-    }
-  };
+  }, [refetch]);
 
   // Fallback events if no data exists
   const defaultEvents = [

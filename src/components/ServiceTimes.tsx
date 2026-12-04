@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { MapPin, Video, ArrowRight } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -56,47 +56,60 @@ const FALLBACK_ADDRESS = {
   line3: "Kenya",
 };
 
-export const ServiceTimes = () => {
-  const [sunday, setSunday] = useState(FALLBACK_SUNDAY);
-  const [weekday, setWeekday] = useState(FALLBACK_WEEKDAY);
-  const [address, setAddress] = useState(FALLBACK_ADDRESS);
+interface ScheduleData {
+  sunday: { name: string; time: string }[];
+  weekday: { name: string; time: string }[];
+  address: typeof FALLBACK_ADDRESS;
+}
 
-  useEffect(() => {
-    const fetchSchedule = async () => {
+const fetchSchedule = async (): Promise<ScheduleData> => {
+  const schedule: ScheduleData = {
+    sunday: FALLBACK_SUNDAY,
+    weekday: FALLBACK_WEEKDAY,
+    address: { ...FALLBACK_ADDRESS },
+  };
+
+  try {
+    const { data } = await supabase
+      .from("page_content")
+      .select("section_name, content")
+      .eq("page_name", "visit_us")
+      .eq("is_published", true);
+
+    data?.forEach((row) => {
       try {
-        const { data } = await supabase
-          .from("page_content")
-          .select("section_name, content")
-          .eq("page_name", "visit_us")
-          .eq("is_published", true);
-
-        if (!data || data.length === 0) return;
-
-        data.forEach((row) => {
-          try {
-            if (row.section_name === "sunday_services") {
-              const parsed = JSON.parse(row.content);
-              if (Array.isArray(parsed) && parsed.length > 0) setSunday(parsed);
-            } else if (row.section_name === "weekday_services") {
-              const parsed = JSON.parse(row.content);
-              if (Array.isArray(parsed) && parsed.length > 0) setWeekday(parsed);
-            } else if (row.section_name === "address_line1") {
-              if (row.content) setAddress((prev) => ({ ...prev, line1: row.content }));
-            } else if (row.section_name === "address_line2") {
-              if (row.content) setAddress((prev) => ({ ...prev, line2: row.content }));
-            } else if (row.section_name === "address_line3") {
-              if (row.content) setAddress((prev) => ({ ...prev, line3: row.content }));
-            }
-          } catch {
-            // keep fallback on parse failure
-          }
-        });
+        if (row.section_name === "sunday_services") {
+          const parsed = JSON.parse(row.content);
+          if (Array.isArray(parsed) && parsed.length > 0) schedule.sunday = parsed;
+        } else if (row.section_name === "weekday_services") {
+          const parsed = JSON.parse(row.content);
+          if (Array.isArray(parsed) && parsed.length > 0) schedule.weekday = parsed;
+        } else if (row.section_name === "address_line1") {
+          if (row.content) schedule.address.line1 = row.content;
+        } else if (row.section_name === "address_line2") {
+          if (row.content) schedule.address.line2 = row.content;
+        } else if (row.section_name === "address_line3") {
+          if (row.content) schedule.address.line3 = row.content;
+        }
       } catch {
-        // silently keep fallback
+        // keep fallback on parse failure
       }
-    };
-    fetchSchedule();
-  }, []);
+    });
+  } catch {
+    // silently keep fallback
+  }
+
+  return schedule;
+};
+
+export const ServiceTimes = () => {
+  const { data: schedule } = useQuery({
+    queryKey: ['homepage', 'service-times'],
+    queryFn: fetchSchedule,
+  });
+  const sunday = schedule?.sunday ?? FALLBACK_SUNDAY;
+  const weekday = schedule?.weekday ?? FALLBACK_WEEKDAY;
+  const address = schedule?.address ?? FALLBACK_ADDRESS;
 
   const inPersonRows = [...sunday, ...weekday].map((s) => ({ time: s.time, label: s.name }));
   const onlineRows = [

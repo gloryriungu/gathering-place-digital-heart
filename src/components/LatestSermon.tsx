@@ -8,7 +8,8 @@
  * The sermons array is stored oldest-first, so it is reversed for display.
  */
 
-import { useEffect, useState, memo, useCallback } from "react";
+import { useEffect, memo } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Play, Calendar, User, ArrowRight, Clock } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -44,37 +45,40 @@ const defaultSermons: Sermon[] = [
 
 const thumbOf = (s: Sermon) => getYouTubeThumbnail(s.video_url) || FALLBACK_THUMB;
 
-export const LatestSermon = memo(() => {
-  const [sermons, setSermons] = useState<Sermon[]>([]);
-  const [loading, setLoading] = useState(true);
+const fetchSermons = async (): Promise<Sermon[]> => {
+  try {
+    const { data, error } = await supabase
+      .from("media_content")
+      .select("content_data")
+      .eq("content_type", "watch_page")
+      .eq("status", "published")
+      .order("created_at", { ascending: false })
+      .limit(1);
 
-  const fetchSermons = useCallback(async () => {
-    try {
-      const { data, error } = await supabase
-        .from("media_content")
-        .select("content_data")
-        .eq("content_type", "watch_page")
-        .eq("status", "published")
-        .order("created_at", { ascending: false })
-        .limit(1);
-
-      if (error) {
-        console.error("Error fetching watch page sermons:", error);
-      } else {
-        const list = ((data?.[0]?.content_data as any)?.sermons || []) as Sermon[];
-        // Stored oldest-first — reverse so the newest upload comes first
-        setSermons([...list].reverse());
-      }
-    } catch (error) {
+    if (error) {
       console.error("Error fetching watch page sermons:", error);
-    } finally {
-      setLoading(false);
-      markPageDataReady('sermons');
+      return [];
     }
-  }, []);
+    const list = ((data?.[0]?.content_data as any)?.sermons || []) as Sermon[];
+    // Stored oldest-first — reverse so the newest upload comes first
+    return [...list].reverse();
+  } catch (error) {
+    console.error("Error fetching watch page sermons:", error);
+    return [];
+  }
+};
+
+export const LatestSermon = memo(() => {
+  const { data: sermons = [], isLoading: loading, refetch } = useQuery({
+    queryKey: ['homepage', 'sermons'],
+    queryFn: fetchSermons,
+  });
 
   useEffect(() => {
-    fetchSermons();
+    if (!loading) markPageDataReady('sermons');
+  }, [loading]);
+
+  useEffect(() => {
     let timeoutId: NodeJS.Timeout;
     const channel = supabase
       .channel("homepage-watch-page-changes")
@@ -83,7 +87,7 @@ export const LatestSermon = memo(() => {
         { event: "*", schema: "public", table: "media_content", filter: "content_type=eq.watch_page" },
         () => {
           clearTimeout(timeoutId);
-          timeoutId = setTimeout(fetchSermons, 300);
+          timeoutId = setTimeout(refetch, 300);
         },
       )
       .subscribe();
@@ -91,7 +95,7 @@ export const LatestSermon = memo(() => {
       clearTimeout(timeoutId);
       supabase.removeChannel(channel);
     };
-  }, [fetchSermons]);
+  }, [refetch]);
 
   if (loading) {
     return (

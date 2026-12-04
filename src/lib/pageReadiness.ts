@@ -20,12 +20,19 @@ export function markPageDataReady(key: string): void {
   waiters.delete(key);
 }
 
+export function arePageDataReady(keys: string[]): boolean {
+  return keys.every((key) => resolved.get(key) === true);
+}
+
 /**
  * Resolves when every key is marked ready — or after timeoutMs, whichever
  * comes first. Also enforces a minimum display time (minMs) so the branded
- * loader never just flickers past.
+ * loader never just flickers past on the first visit.
  */
 export function waitPageData(keys: string[], timeoutMs = 8000, minMs = 1600): Promise<void> {
+  const alreadyReady = arePageDataReady(keys);
+  if (alreadyReady) return Promise.resolve();
+
   const waitKey = (key: string): Promise<void> => {
     if (resolved.get(key)) return Promise.resolve();
     return new Promise<void>((res) => {
@@ -35,9 +42,19 @@ export function waitPageData(keys: string[], timeoutMs = 8000, minMs = 1600): Pr
     });
   };
 
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<void>((res) => {
+    timeoutId = setTimeout(res, timeoutMs);
+  });
+  const readiness = Promise.race([
+    Promise.all(keys.map(waitKey)).then(() => undefined),
+    timeout,
+  ]).finally(() => {
+    if (timeoutId !== undefined) clearTimeout(timeoutId);
+  });
+
   return Promise.all([
-    Promise.all(keys.map(waitKey)),
+    readiness,
     new Promise<void>((res) => setTimeout(res, minMs)),
-    new Promise<void>((res) => setTimeout(res, timeoutMs)),
   ]).then(() => undefined);
 }

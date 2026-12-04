@@ -40,7 +40,7 @@ import { SEO } from "@/components/SEO";
 import { Suspense, lazy, memo, useEffect, useState } from "react";
 import { SectionLoader } from "@/components/shared/BrandLoader";
 import { BrandLoader } from "@/components/shared/BrandLoader";
-import { waitPageData } from "@/lib/pageReadiness";
+import { arePageDataReady, waitPageData } from "@/lib/pageReadiness";
 import { cn } from "@/lib/utils";
 
 // Lazy load non-critical components
@@ -57,22 +57,32 @@ const ComponentLoader = memo(() => (
   </div>
 ));
 
+const HOMEPAGE_DATA_KEYS = ['hero', 'events', 'sermons'];
+
 const Index = memo(() => {
-  const [dataReady, setDataReady] = useState(false);
-  const [overlayGone, setOverlayGone] = useState(false);
+  const [loadedOnMount] = useState(() => arePageDataReady(HOMEPAGE_DATA_KEYS));
+  const [dataReady, setDataReady] = useState(loadedOnMount);
+  const [overlayGone, setOverlayGone] = useState(loadedOnMount);
 
   // Hold the branded loader on screen until the homepage's CMS data (hero,
   // events, sermons) has actually loaded — or until a safety timeout — so the
-  // page never flashes skeletons or fallback imagery mid-load.
+  // page never flashes skeletons or fallback imagery mid-load. Once loaded,
+  // repeat visits in this session render immediately.
   useEffect(() => {
+    if (loadedOnMount) return;
+
     let alive = true;
-    waitPageData(['hero', 'events', 'sermons'], 8000, 1800).then(() => {
+    let overlayTimer: ReturnType<typeof setTimeout> | undefined;
+    waitPageData(HOMEPAGE_DATA_KEYS, 8000, 1800).then(() => {
       if (!alive) return;
       setDataReady(true);
-      setTimeout(() => { if (alive) setOverlayGone(true); }, 800);
+      overlayTimer = setTimeout(() => { if (alive) setOverlayGone(true); }, 800);
     });
-    return () => { alive = false; };
-  }, []);
+    return () => {
+      alive = false;
+      if (overlayTimer !== undefined) clearTimeout(overlayTimer);
+    };
+  }, [loadedOnMount]);
 
   const organizationSchema = {
     "@context": "https://schema.org",

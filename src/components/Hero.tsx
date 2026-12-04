@@ -18,6 +18,7 @@
  */
 
 import { useEffect, useState, memo, useCallback } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Play, MapPin, ChevronDown } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -45,9 +46,33 @@ interface HeroContent {
   video_url?: string;
 }
 
+const fetchHeroContent = async (): Promise<HeroContent | null> => {
+  try {
+    const { data, error } = await supabase
+      .from('media_content')
+      .select('*')
+      .eq('content_type', 'hero_content')
+      .eq('status', 'published')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (error) {
+      console.error('Error fetching hero content:', error);
+      return null;
+    }
+    return data as HeroContent | null;
+  } catch (error) {
+    console.error('Error fetching hero content:', error);
+    return null;
+  }
+};
+
 export const Hero = memo(() => {
-  const [heroContent, setHeroContent] = useState<HeroContent | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { data: heroContent = null, isLoading: loading, refetch } = useQuery({
+    queryKey: ['homepage', 'hero'],
+    queryFn: fetchHeroContent,
+  });
   const [videoLoaded, setVideoLoaded] = useState(false);
   const [revealed, setRevealed] = useState<boolean>(() => typeof window !== "undefined" && (Boolean((window as any).__heroRevealed) || window.scrollY > 30));
 
@@ -73,33 +98,11 @@ export const Hero = memo(() => {
     };
   }, [revealed, reveal]);
 
-  const fetchHeroContent = useCallback(async () => {
-    try {
-      const { data, error } = await supabase
-        .from('media_content')
-        .select('*')
-        .eq('content_type', 'hero_content')
-        .eq('status', 'published')
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle();
-
-      if (error) {
-        console.error('Error fetching hero content:', error);
-      } else {
-        setHeroContent(data as HeroContent);
-      }
-    } catch (error) {
-      console.error('Error fetching hero content:', error);
-    } finally {
-      setLoading(false);
-      markPageDataReady('hero');
-    }
-  }, []);
+  useEffect(() => {
+    if (!loading) markPageDataReady('hero');
+  }, [loading]);
 
   useEffect(() => {
-    fetchHeroContent();
-    
     // Set up real-time subscription with debouncing
     let timeoutId: NodeJS.Timeout;
     const channel = supabase
@@ -114,7 +117,7 @@ export const Hero = memo(() => {
         },
         () => {
           clearTimeout(timeoutId);
-          timeoutId = setTimeout(fetchHeroContent, 300);
+          timeoutId = setTimeout(refetch, 300);
         }
       )
       .subscribe();
@@ -123,7 +126,7 @@ export const Hero = memo(() => {
       clearTimeout(timeoutId);
       supabase.removeChannel(channel);
     };
-  }, [fetchHeroContent]);
+  }, [refetch]);
 
   if (loading) {
     return (

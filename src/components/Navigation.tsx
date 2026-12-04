@@ -170,28 +170,28 @@ export const Navigation = memo(() => {
 
   return (
     <nav className={`fixed top-0 w-full z-50 bg-primary/95 backdrop-blur-md border-b border-primary-foreground/10 transition-all duration-500 ${navHidden ? "-translate-y-full opacity-0 pointer-events-none" : "translate-y-0 opacity-100"}`}>
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex justify-between items-center h-20 gap-4">
+      <div className="w-full px-3 sm:px-5 lg:px-7 xl:px-10 2xl:px-14">
+        <div className="flex justify-between items-center h-20 gap-2 sm:gap-3 lg:gap-4">
           {/* Logo + brand identity */}
-          <Link to="/" className="flex items-center gap-2.5 lg:gap-3 min-w-0">
+          <Link to="/" className="flex items-center gap-2 lg:gap-3 min-w-0 flex-shrink-0">
             <img src={logo} alt="TOT International" className="h-11 w-11 lg:h-12 lg:w-12 object-contain flex-shrink-0" />
             <div className="min-w-0 leading-tight">
-              <div className="font-display font-semibold text-primary-foreground text-[10px] sm:text-sm lg:text-base xl:text-lg tracking-wide whitespace-nowrap">
+              <div className="font-display font-semibold text-primary-foreground text-[10px] sm:text-sm lg:text-[clamp(12px,0.9vw,18px)] tracking-wide whitespace-nowrap">
                 TENT OF TESTIMONIES INTERNATIONAL
               </div>
-              <div className="text-accent text-[8px] sm:text-[10px] lg:text-[11px] tracking-[0.25em] uppercase whitespace-nowrap">
+              <div className="text-accent text-[8px] sm:text-[10px] lg:text-[clamp(8px,0.6vw,11px)] tracking-[0.25em] uppercase whitespace-nowrap">
                 Home of Supernatural Solutions
               </div>
             </div>
           </Link>
 
           {/* Desktop Navigation */}
-          <div className="hidden lg:flex items-center gap-4 xl:gap-6">
+          <div className="hidden lg:flex flex-1 min-w-0 items-center justify-center gap-[clamp(4px,0.55vw,14px)]">
             {navItems.map((item) => (
               <Link
                 key={item.name}
                 to={item.href}
-                className={`relative px-3 py-1.5 rounded-full font-semibold text-[13px] tracking-[0.08em] transition-all duration-300 ${location.pathname.startsWith(item.href) ? "bg-gradient-amber text-accent-foreground" : "text-primary-foreground/85 hover:text-accent"}`}
+                className={`relative px-[clamp(8px,0.7vw,18px)] py-1.5 rounded-full font-semibold text-[12px] xl:text-[13px] tracking-[0.06em] xl:tracking-[0.08em] transition-all duration-300 ${location.pathname.startsWith(item.href) ? "bg-gradient-amber text-accent-foreground" : "text-primary-foreground/85 hover:text-accent"}`}
               >
                 {item.name}
                 {item.href === "/watch" && isLive && <LiveBadge />}
@@ -202,7 +202,7 @@ export const Navigation = memo(() => {
             {showGetInvolved && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <button className="text-white/90 hover:text-white font-semibold text-[13px] tracking-[0.08em] transition-colors flex items-center gap-1">
+                <button className="text-white/90 hover:text-white font-semibold text-[12px] xl:text-[13px] tracking-[0.06em] xl:tracking-[0.08em] transition-colors flex items-center gap-1 whitespace-nowrap">
                   GET INVOLVED
                   <ChevronDown className="h-3.5 w-3.5" />
                 </button>
@@ -225,9 +225,9 @@ export const Navigation = memo(() => {
           </div>
 
           {/* Right cluster: icons + CTAs */}
-          <div className="hidden lg:flex items-center gap-4">
+          <div className="hidden lg:flex items-center gap-[clamp(6px,0.5vw,16px)] flex-shrink-0">
             {/* Social Links — shown together with the divider so nothing vanishes independently of zoom */}
-            <div className="hidden xl:flex items-center gap-2.5 pr-3 border-r border-white/15">
+            <div className="hidden xl:flex items-center gap-[clamp(6px,0.45vw,12px)] pr-[clamp(6px,0.5vw,14px)] border-r border-white/15">
               {socialLinks.map((social) => (
                 <a
                   key={social.platform}
@@ -244,7 +244,7 @@ export const Navigation = memo(() => {
 
             {/* Wishlist & Cart Icons */}
             {showShop && (
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2 xl:gap-3">
               <Link to="/wishlist" className="relative text-white/80 hover:text-white transition-colors" aria-label="Wishlist">
                 <Heart className="h-[18px] w-[18px]" />
                 {wishlistCount > 0 && (
@@ -265,14 +265,14 @@ export const Navigation = memo(() => {
             )}
 
             {/* CTAs */}
-            <PortalSwitcher variant="outline" className="bg-transparent text-white hover:bg-white hover:text-black font-semibold border-white/30 h-9 px-3" />
+            <PortalSwitcher variant="outline" className="bg-transparent text-white hover:bg-white hover:text-black font-semibold border-white/30 h-9 px-2 xl:px-3" />
             {showAuthButton && showSignIn && (
-              <Button variant="ghost" className="text-white hover:bg-white/10 font-semibold h-9 px-3" onClick={handleAuthClick}>
+              <Button variant="ghost" className="text-white hover:bg-white/10 font-semibold h-9 px-2 xl:px-3" onClick={handleAuthClick}>
                 {user ? "SIGN OUT" : "SIGN IN"}
               </Button>
             )}
 
-            <Button className="font-semibold h-9 px-5" asChild>
+            <Button className="font-semibold h-9 px-3.5 xl:px-5" asChild>
               <Link to="/visit-us">VISIT US</Link>
             </Button>
           </div>

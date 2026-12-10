@@ -279,7 +279,7 @@ const Watch = () => {
                   if (watchData.hero_button_url) {
                     window.open(watchData.hero_button_url, '_blank');
                   } else {
-                    document.getElementById('live-service-section')?.scrollIntoView({ behavior: 'smooth' });
+                    document.getElementById('recent-messages')?.scrollIntoView({ behavior: 'smooth' });
                   }
                 }}>
 
@@ -291,34 +291,7 @@ const Watch = () => {
           </div>
         </section>
 
-        {/* Live player */}
-        {isLive &&
-        <section id="live-service-section" className="py-12 bg-card">
-          <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="aspect-video bg-plum-deep rounded-lg overflow-hidden">
-              {liveStreamUrl && getYouTubeEmbedUrl(liveStreamUrl) ?
-              <iframe
-                width="100%"
-                height="100%"
-                src={getYouTubeEmbedUrl(liveStreamUrl) || ''}
-                title="Live Service Stream"
-                frameBorder="0"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                allowFullScreen
-                className="w-full h-full" /> :
-              <div className="flex items-center justify-center h-full text-center text-cream">
-                <div>
-                  <Play className="h-20 w-20 mx-auto mb-4 opacity-60" />
-                  <p className="text-xl">TOT International Live Stream</p>
-                  <p className="text-cream/80">Next service: Sunday 9:00 AM EAT</p>
-                </div>
-              </div>
-              }
-            </div>
-          </div>
-        </section>
-        }
-        <section className="py-20 bg-lavender">
+        <section id="recent-messages" className="py-20 bg-lavender">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="text-center mb-8">
               <h2 className="font-display text-3xl md:text-4xl font-bold text-primary mb-4">Recent Messages</h2>

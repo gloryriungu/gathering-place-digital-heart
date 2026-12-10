@@ -9,6 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useToast } from "@/hooks/use-toast";
 import { Download, Search, CheckCircle, XCircle, Users, Calendar } from "lucide-react";
 import { format } from "date-fns";
+import { buildCsv } from "@/lib/securityOutput";
 
 interface Registration {
   id: string;
@@ -112,7 +113,7 @@ export const EventRegistrationsManager = () => {
 
   const exportToCSV = () => {
     const filtered = getFilteredRegistrations();
-    const csvContent = [
+    const csvContent = buildCsv([
       ['Event', 'Name', 'Email', 'Phone', 'County', 'Attendees', 'Status', 'Registered'],
       ...filtered.map(reg => [
         reg.media_content?.title || 'N/A',
@@ -124,7 +125,7 @@ export const EventRegistrationsManager = () => {
         reg.status,
         format(new Date(reg.created_at), 'MMM dd, yyyy'),
       ])
-    ].map(row => row.join(',')).join('\n');
+    ]);
 
     const blob = new Blob([csvContent], { type: 'text/csv' });
     const url = window.URL.createObjectURL(blob);
@@ -238,6 +239,7 @@ export const EventRegistrationsManager = () => {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All Statuses</SelectItem>
+                <SelectItem value="pending">Pending</SelectItem>
                 <SelectItem value="confirmed">Confirmed</SelectItem>
                 <SelectItem value="attended">Attended</SelectItem>
                 <SelectItem value="cancelled">Cancelled</SelectItem>
@@ -318,6 +320,16 @@ export const EventRegistrationsManager = () => {
                       </TableCell>
                       <TableCell>
                         <div className="flex gap-2">
+                          {reg.status === 'pending' && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => updateStatus(reg.id, 'confirmed')}
+                            >
+                              <CheckCircle className="h-4 w-4 mr-1" />
+                              Confirm
+                            </Button>
+                          )}
                           {reg.status === 'confirmed' && (
                             <Button
                               size="sm"

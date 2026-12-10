@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { User, Key, CreditCard, Mail, Phone, MapPin, Briefcase, QrCode, Download, Printer, FileText, Shield, Camera, Bell } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { useAuth } from "@/components/auth/AuthProvider";
+import { escapeHtml } from "@/lib/securityOutput";
 import QRCode from "react-qr-code";
 import html2canvas from "html2canvas";
 import jsPDF from "jspdf";
@@ -361,11 +362,13 @@ export const UserProfile = () => {
 
     const qrContainer = document.getElementById('qr-code-container');
     if (!qrContainer) return;
+    const safeFirstName = escapeHtml(profile.first_name);
+    const safeLastName = escapeHtml(profile.last_name);
 
     printWindow.document.write(`
       <html>
         <head>
-          <title>QR Code - ${profile.first_name} ${profile.last_name}</title>
+          <title>QR Code - ${safeFirstName} ${safeLastName}</title>
           <style>
             body { 
               display: flex; 

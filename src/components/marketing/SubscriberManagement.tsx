@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
+import { buildCsv } from "@/lib/securityOutput";
 import { 
   Search, Download, Users, TrendingUp, AlertCircle, CheckCircle, 
   Mail, Send, UserCheck, UserX, BarChart3, Database 
@@ -121,8 +122,8 @@ export const SubscriberManagement = () => {
   };
 
   const exportCSV = () => {
-    const csv = [
-      ['Email', 'First Name', 'Last Name', 'Source', 'Status', 'Active', 'Bounce Count', 'Tags', 'Created At'].join(','),
+    const csv = buildCsv([
+      ['Email', 'First Name', 'Last Name', 'Source', 'Status', 'Active', 'Bounce Count', 'Tags', 'Created At'],
       ...filteredSubscribers.map(sub => [
         sub.email,
         sub.first_name || '',
@@ -133,8 +134,8 @@ export const SubscriberManagement = () => {
         sub.bounce_count || 0,
         sub.tags?.join(';') || '',
         new Date(sub.created_at).toLocaleDateString(),
-      ].join(','))
-    ].join('\n');
+      ])
+    ]);
 
     const blob = new Blob([csv], { type: 'text/csv' });
     const url = window.URL.createObjectURL(blob);

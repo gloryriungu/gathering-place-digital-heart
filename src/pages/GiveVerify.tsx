@@ -91,14 +91,18 @@ const GiveVerify = () => {
                   </p>
 
                   <div className="bg-muted rounded-lg p-6 mb-8 text-left space-y-3">
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Amount:</span>
-                      <span className="font-bold">{formatAmount(transactionData.amount)}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Type:</span>
-                      <span className="font-medium">{transactionData.contribution?.type}</span>
-                    </div>
+                    {typeof transactionData.amount === 'number' && (
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Amount:</span>
+                        <span className="font-bold">{formatAmount(transactionData.amount)}</span>
+                      </div>
+                    )}
+                    {transactionData.contribution?.type && (
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Type:</span>
+                        <span className="font-medium">{transactionData.contribution.type}</span>
+                      </div>
+                    )}
                     <div className="flex justify-between">
                       <span className="text-muted-foreground">Reference:</span>
                       <span className="font-mono text-sm">{transactionData.reference}</span>

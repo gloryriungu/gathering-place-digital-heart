@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { getAuthenticatedUser } from "../_shared/auth.ts";
 
 const allowedOrigins = [
   'https://tot.co.ke',
@@ -24,7 +25,7 @@ const MAX_REQUESTS_PER_WINDOW = 5;
 const ENDPOINT_NAME = 'initialize-shop-payment';
 
 async function checkRateLimit(
-  supabase: ReturnType<typeof createClient>,
+  supabase: any,
   identifier: string
 ): Promise<{ allowed: boolean; retryAfter?: number }> {
   const now = new Date();
@@ -94,7 +95,7 @@ serve(async (req) => {
   const rateLimitResult = await checkRateLimit(supabaseClient, clientIP);
   
   if (!rateLimitResult.allowed) {
-    console.warn(`Rate limit blocked request from IP: ${clientIP}`);
+    console.warn('Shop payment request blocked by rate limit');
     return new Response(
       JSON.stringify({ 
         error: 'Too many payment attempts. Please wait before trying again.',
@@ -123,7 +124,15 @@ serve(async (req) => {
       user_id
     } = await req.json();
 
-    console.log('Initialize shop payment:', { payment_method, customer_email, total_amount });
+    console.log('Initializing shop payment');
+
+    const authenticatedUser = await getAuthenticatedUser(req);
+    if (user_id && (!authenticatedUser || user_id !== authenticatedUser.id)) {
+      return new Response(
+        JSON.stringify({ error: 'The signed-in account does not match this order' }),
+        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
 
     if (!customer_name || !customer_email || !items || !total_amount) {
       return new Response(
@@ -230,7 +239,7 @@ serve(async (req) => {
       .from('shop_orders')
       .insert({
         order_number: orderNumber,
-        user_id: user_id || null,
+        user_id: authenticatedUser?.id || null,
         customer_name,
         customer_email,
         customer_phone,
@@ -262,7 +271,7 @@ serve(async (req) => {
       amount: amountInKobo,
       currency: 'KES',
       reference: order.id,
-      callback_url: `${req.headers.get('origin') || 'https://stg.tot.co.ke'}/shop/verify`,
+      callback_url: 'https://stg.tot.co.ke/shop/verify',
       metadata: {
         order_id: order.id,
         order_number: orderNumber,
@@ -300,14 +309,14 @@ serve(async (req) => {
     const paystackData = await paystackResponse.json();
 
     if (!paystackResponse.ok || !paystackData.status) {
-      console.error('Paystack error:', paystackData);
+      console.error('Paystack shop payment initialization failed');
       await supabaseClient
         .from('shop_orders')
         .update({ transaction_status: 'failed' })
         .eq('id', order.id);
 
       return new Response(
-        JSON.stringify({ error: paystackData.message || 'Payment initialization failed' }),
+        JSON.stringify({ error: 'Payment initialization failed' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }

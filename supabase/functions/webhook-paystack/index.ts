@@ -10,6 +10,13 @@ interface AdminUser {
   last_name: string | null;
 }
 
+const escapeHtml = (value: string) => value
+  .replaceAll('&', '&amp;')
+  .replaceAll('<', '&lt;')
+  .replaceAll('>', '&gt;')
+  .replaceAll('"', '&quot;')
+  .replaceAll("'", '&#39;');
+
 async function getAdminEmails(supabaseClient: any): Promise<AdminUser[]> {
   try {
     const { data, error } = await supabaseClient
@@ -44,7 +51,7 @@ async function sendCriticalAlert(adminEmails: AdminUser[], subject: string, aler
   const resendApiKey = Deno.env.get('RESEND_API_KEY');
   if (!resendApiKey || adminEmails.length === 0) return;
 
-  const htmlBody = `<!DOCTYPE html><html><head><style>body{font-family:Arial,sans-serif;line-height:1.6;color:#333}.container{max-width:600px;margin:0 auto;padding:20px}.alert-box{background-color:#fee;border-left:4px solid #dc2626;padding:15px;margin:20px 0}.alert-header{color:#dc2626;font-size:18px;font-weight:bold;margin-bottom:10px}.details{background-color:#f5f5f5;padding:15px;border-radius:4px;margin:15px 0}.detail-row{margin:8px 0}.label{font-weight:bold;color:#666}pre{background-color:#f5f5f5;padding:10px;border-radius:4px;overflow-x:auto}.footer{margin-top:30px;padding-top:20px;border-top:1px solid #ddd;color:#666;font-size:12px}</style></head><body><div class="container"><h2>🚨 Critical Webhook Alert</h2><div class="alert-box"><div class="alert-header">${alertType}</div><p>A critical webhook failure has been detected.</p></div><div class="details"><div class="detail-row"><span class="label">Event Type:</span> ${details.event_type || 'Unknown'}</div><div class="detail-row"><span class="label">Reference:</span> ${details.reference || 'N/A'}</div><div class="detail-row"><span class="label">Timestamp:</span> ${new Date().toISOString()}</div><div class="detail-row"><span class="label">IP Address:</span> ${details.ip_address || 'Unknown'}</div>${details.error_message ? `<div class="detail-row"><span class="label">Error:</span><pre>${details.error_message}</pre></div>` : ''}</div><p><strong>Action Required:</strong> Review webhook logs in your dashboard.</p><div class="footer"><p>Automated alert from your church management system.</p></div></div></body></html>`;
+  const htmlBody = `<!DOCTYPE html><html><head><style>body{font-family:Arial,sans-serif;line-height:1.6;color:#333}.container{max-width:600px;margin:0 auto;padding:20px}.alert-box{background-color:#fee;border-left:4px solid #dc2626;padding:15px;margin:20px 0}.alert-header{color:#dc2626;font-size:18px;font-weight:bold;margin-bottom:10px}.details{background-color:#f5f5f5;padding:15px;border-radius:4px;margin:15px 0}.detail-row{margin:8px 0}.label{font-weight:bold;color:#666}pre{background-color:#f5f5f5;padding:10px;border-radius:4px;overflow-x:auto}.footer{margin-top:30px;padding-top:20px;border-top:1px solid #ddd;color:#666;font-size:12px}</style></head><body><div class="container"><h2>Critical Webhook Alert</h2><div class="alert-box"><div class="alert-header">${escapeHtml(alertType)}</div><p>A critical webhook failure has been detected.</p></div><div class="details"><div class="detail-row"><span class="label">Event Type:</span> ${escapeHtml(String(details.event_type || 'Unknown'))}</div><div class="detail-row"><span class="label">Reference:</span> ${escapeHtml(String(details.reference || 'N/A'))}</div><div class="detail-row"><span class="label">Timestamp:</span> ${new Date().toISOString()}</div><div class="detail-row"><span class="label">IP Address:</span> ${escapeHtml(String(details.ip_address || 'Unknown'))}</div>${details.error_message ? `<div class="detail-row"><span class="label">Error:</span><pre>${escapeHtml(String(details.error_message))}</pre></div>` : ''}</div><p><strong>Action Required:</strong> Review webhook logs in your dashboard.</p><div class="footer"><p>Automated alert from your church management system.</p></div></div></body></html>`;
 
   try {
     await Promise.all(adminEmails.map(async (admin) => {
@@ -53,7 +60,7 @@ async function sendCriticalAlert(adminEmails: AdminUser[], subject: string, aler
         headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'Authorization': `Bearer ${resendApiKey}` },
         body: JSON.stringify({ from: 'Mountain of Blessings <info@tot.co.ke>', to: admin.email, subject, html: htmlBody }),
       });
-      if (!response.ok) console.error(`Failed to send alert to ${admin.email}:`, await response.text());
+      if (!response.ok) console.error('Critical webhook alert delivery failed');
     }));
   } catch (error) {
     console.error('Error sending alert emails:', error);
@@ -77,25 +84,8 @@ serve(async (req) => {
     const body = await req.text();
     const event = JSON.parse(body);
 
-    const { data: logEntry } = await supabaseClient
-      .from('paystack_webhook_logs')
-      .insert({
-        event_type: event.event,
-        event_data: event,
-        signature_valid: false,
-        processing_status: 'pending',
-        reference: event.data?.reference || null,
-        ip_address: ipAddress,
-        user_agent: userAgent
-      })
-      .select()
-      .single();
-
-    if (logEntry) logId = logEntry.id;
-
     if (!signature) {
       console.error('Missing Paystack signature');
-      if (logId) await supabaseClient.from('paystack_webhook_logs').update({ processing_status: 'failed', processing_error: 'Missing Paystack signature', processed_at: new Date().toISOString() }).eq('id', logId);
 
       const adminEmails = await getAdminEmails(supabaseClient);
       sendCriticalAlert(adminEmails, '🚨 Critical: Paystack Webhook Security Alert - Missing Signature', 'Security Alert: Missing Webhook Signature', { event_type: event?.event, reference: event?.data?.reference, ip_address: ipAddress, error_message: 'Webhook received without required signature header.' }).catch(err => console.error('Failed to send alert:', err));
@@ -107,7 +97,6 @@ serve(async (req) => {
 
     if (hash !== signature) {
       console.error('Invalid Paystack signature');
-      if (logId) await supabaseClient.from('paystack_webhook_logs').update({ processing_status: 'failed', processing_error: 'Invalid Paystack signature', processed_at: new Date().toISOString() }).eq('id', logId);
 
       const adminEmails = await getAdminEmails(supabaseClient);
       sendCriticalAlert(adminEmails, '🚨 Critical: Paystack Webhook Security Alert - Invalid Signature', 'Security Alert: Invalid Webhook Signature', { event_type: event?.event, reference: event?.data?.reference, ip_address: ipAddress, error_message: 'Webhook signature verification failed.' }).catch(err => console.error('Failed to send alert:', err));
@@ -115,7 +104,22 @@ serve(async (req) => {
       return new Response('Unauthorized', { status: 401 });
     }
 
-    if (logId) await supabaseClient.from('paystack_webhook_logs').update({ signature_valid: true }).eq('id', logId);
+    const { data: logEntry, error: logError } = await supabaseClient
+      .from('paystack_webhook_logs')
+      .insert({
+        event_type: event.event,
+        event_data: event,
+        signature_valid: true,
+        processing_status: 'pending',
+        reference: event.data?.reference || null,
+        ip_address: ipAddress,
+        user_agent: userAgent
+      })
+      .select('id')
+      .single();
+
+    if (logError) throw logError;
+    if (logEntry) logId = logEntry.id;
 
     console.log('Paystack webhook event:', event.event);
 

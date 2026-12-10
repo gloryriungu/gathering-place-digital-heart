@@ -54,7 +54,7 @@ export default function ShopVerify() {
         setOrderDetails(data.data.order);
         if (data.data.order.transaction_status === 'completed') {
           setStatus('success');
-          await fetchDigitalPurchases(data.data.order.id);
+          setDigitalPurchases(data.data.digital_purchases || []);
         } else {
           setStatus('failed');
         }
@@ -64,29 +64,6 @@ export default function ShopVerify() {
     } catch (error) {
       console.error('Verification error:', error);
       setStatus('failed');
-    }
-  };
-
-  const fetchDigitalPurchases = async (orderId: string) => {
-    try {
-      // Use edge function to fetch digital purchases (bypasses RLS issues for guest users)
-      const { data, error } = await supabase.functions.invoke('deliver-digital-product', {
-        body: { 
-          action: 'get_order_downloads',
-          orderId 
-        }
-      });
-
-      if (!error && data?.downloads) {
-        setDigitalPurchases(data.downloads.map((p: any) => ({
-          id: p.id,
-          access_token: p.access_token,
-          product_title: p.media_content?.title || 'Digital Product',
-          file_path: ''
-        })));
-      }
-    } catch (error) {
-      console.error('Failed to fetch digital purchases:', error);
     }
   };
 

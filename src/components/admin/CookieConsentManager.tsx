@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { format } from "date-fns";
 import { PieChart, Pie, Cell, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Legend } from "recharts";
+import { buildCsv } from "@/lib/securityOutput";
 
 interface ConsentRecord {
   id: string;
@@ -201,10 +202,7 @@ export const CookieConsentManager = () => {
       c.functional_consent ? "Yes" : "No",
     ]);
 
-    const csvContent = [
-      headers.join(","),
-      ...rows.map((row) => row.join(",")),
-    ].join("\n");
+    const csvContent = buildCsv([headers, ...rows]);
 
     const blob = new Blob([csvContent], { type: "text/csv" });
     const url = window.URL.createObjectURL(blob);

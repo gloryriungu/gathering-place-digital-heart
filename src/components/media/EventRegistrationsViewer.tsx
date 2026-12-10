@@ -7,6 +7,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useToast } from "@/hooks/use-toast";
 import { Users, CheckCircle, Download } from "lucide-react";
 import { format } from "date-fns";
+import { buildCsv } from "@/lib/securityOutput";
 
 interface Registration {
   id: string;
@@ -108,7 +109,7 @@ export const EventRegistrationsViewer = ({
       headers.push(field.label);
     });
 
-    const csvContent = [
+    const csvContent = buildCsv([
       headers,
       ...registrations.map(reg => {
         const row = [
@@ -128,7 +129,7 @@ export const EventRegistrationsViewer = ({
         
         return row;
       })
-    ].map(row => row.join(',')).join('\n');
+    ]);
 
     const blob = new Blob([csvContent], { type: 'text/csv' });
     const url = window.URL.createObjectURL(blob);

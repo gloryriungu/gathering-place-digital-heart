@@ -23,7 +23,7 @@ const MAX_REQUESTS_PER_WINDOW = 10;
 const ENDPOINT_NAME = 'verify-shop-payment';
 
 async function checkRateLimit(
-  supabase: ReturnType<typeof createClient>,
+  supabase: any,
   identifier: string
 ): Promise<{ allowed: boolean; retryAfter?: number }> {
   const now = new Date();
@@ -48,7 +48,7 @@ async function checkRateLimit(
     if (record.request_count >= MAX_REQUESTS_PER_WINDOW) {
       const windowEnd = new Date(new Date(record.window_start).getTime() + RATE_LIMIT_WINDOW_MS);
       const retryAfter = Math.ceil((windowEnd.getTime() - now.getTime()) / 1000);
-      console.warn(`Rate limit exceeded for ${identifier}`);
+      console.warn('Shop payment verification rate limit reached');
       return { allowed: false, retryAfter: Math.max(retryAfter, 1) };
     }
     await supabase
@@ -93,7 +93,7 @@ serve(async (req) => {
   const rateLimitResult = await checkRateLimit(supabaseClient, clientIP);
   
   if (!rateLimitResult.allowed) {
-    console.warn(`Rate limit blocked request from IP: ${clientIP}`);
+    console.warn('Shop payment verification blocked by rate limit');
     return new Response(
       JSON.stringify({ 
         error: 'Too many verification attempts. Please wait before trying again.',
@@ -112,17 +112,37 @@ serve(async (req) => {
 
   try {
     const { reference } = await req.json();
-
-    if (!reference) {
+    if (typeof reference !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(reference)) {
       return new Response(
         JSON.stringify({ error: 'Reference is required' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
+    const { data: order, error: orderFetchError } = await supabaseClient
+      .from('shop_orders')
+      .select('*')
+      .eq('id', reference)
+      .maybeSingle();
+
+    if (orderFetchError || !order) {
+      return new Response(
+        JSON.stringify({ error: 'Order not found' }),
+        { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    const expectedReference = order.paystack_reference || order.transaction_reference || order.id;
+    if (reference !== expectedReference) {
+      return new Response(
+        JSON.stringify({ error: 'Payment reference does not match this order' }),
+        { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
     const paystackSecretKey = Deno.env.get('PAYSTACK_SECRET_KEY');
     const verifyResponse = await fetch(
-      `https://api.paystack.co/transaction/verify/${reference}`,
+      `https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`,
       {
         headers: {
           'Authorization': `Bearer ${paystackSecretKey}`,
@@ -133,28 +153,30 @@ serve(async (req) => {
     const verifyData = await verifyResponse.json();
 
     if (!verifyResponse.ok || !verifyData.status) {
-      console.error('Paystack verification failed:', verifyData);
       return new Response(
         JSON.stringify({ error: 'Payment verification failed' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
-    const { data: order, error: orderFetchError } = await supabaseClient
-      .from('shop_orders')
-      .select('*')
-      .eq('id', reference)
-      .single();
-
-    if (orderFetchError) {
-      console.error('Order not found:', orderFetchError);
+    if (verifyData.data.reference !== expectedReference) {
       return new Response(
-        JSON.stringify({ error: 'Order not found' }),
-        { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        JSON.stringify({ error: 'Payment reference does not match this order' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
     const paystackStatus = verifyData.data.status;
+    if (
+      paystackStatus === 'success' &&
+      (verifyData.data.currency !== 'KES' || verifyData.data.amount !== Math.round(Number(order.total_amount) * 100))
+    ) {
+      return new Response(
+        JSON.stringify({ error: 'Verified payment does not match the order amount' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
     let transactionStatus = 'pending';
     if (paystackStatus === 'success') transactionStatus = 'completed';
     else if (paystackStatus === 'failed') transactionStatus = 'failed';
@@ -169,25 +191,22 @@ serve(async (req) => {
         updated_at: new Date().toISOString()
       })
       .eq('id', order.id)
-      .select()
+      .select('id, order_number, total_amount, payment_channel, transaction_status')
       .single();
 
     if (updateError) {
-      console.error('Failed to update order:', updateError);
+      console.error('Shop order payment status could not be updated');
       return new Response(
         JSON.stringify({ error: 'Failed to update order status' }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
-    console.log('Order updated successfully:', updatedOrder.id);
-
     let digitalPurchases = [];
     let hasDigitalProducts = false;
     
     if (transactionStatus === 'completed') {
       try {
-        console.log('Calling deliver-digital-product for order:', order.id);
         const deliverUrl = `${Deno.env.get('SUPABASE_URL')}/functions/v1/deliver-digital-product`;
         
         const deliverResponse = await fetch(deliverUrl, {
@@ -208,10 +227,9 @@ serve(async (req) => {
         if (deliverData.success) {
           digitalPurchases = deliverData.digital_purchases || [];
           hasDigitalProducts = deliverData.has_digital_products || false;
-          console.log('Digital access granted:', digitalPurchases.length, 'items');
         }
-      } catch (deliverError) {
-        console.error('Failed to grant digital access:', deliverError);
+      } catch {
+        console.error('Digital purchase access could not be granted');
       }
     }
 
@@ -225,7 +243,13 @@ serve(async (req) => {
           reference: verifyData.data.reference,
           paid_at: verifyData.data.paid_at,
           channel: verifyData.data.channel,
-          order: updatedOrder,
+          order: {
+            id: updatedOrder.id,
+            order_number: updatedOrder.order_number,
+            total_amount: updatedOrder.total_amount,
+            payment_channel: updatedOrder.payment_channel,
+            transaction_status: updatedOrder.transaction_status,
+          },
           digital_purchases: digitalPurchases,
           has_digital_products: hasDigitalProducts
         }
@@ -233,11 +257,10 @@ serve(async (req) => {
       { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
 
-  } catch (error: unknown) {
-    console.error('Error in verify-shop-payment:', error);
-    const errorMessage = error instanceof Error ? error.message : 'Internal server error';
+  } catch {
+    console.error('Shop payment verification could not be processed');
     return new Response(
-      JSON.stringify({ error: errorMessage }),
+      JSON.stringify({ error: 'Shop payment verification could not be processed' }),
       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   }

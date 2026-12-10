@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { getAuthenticatedUser } from "../_shared/auth.ts";
 
 const allowedOrigins = [
   'https://tot.co.ke',
@@ -37,7 +38,7 @@ serve(async (req) => {
       name
     } = await req.json();
 
-    console.log('Initialize payment request:', { payment_method, amount, email, contribution_type });
+    console.log('Initializing contribution payment');
 
     // Validate inputs
     if (!payment_method || !amount || !email) {
@@ -80,12 +81,20 @@ serve(async (req) => {
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
     );
 
+    const authenticatedUser = await getAuthenticatedUser(req);
+    if (user_id && (!authenticatedUser || user_id !== authenticatedUser.id)) {
+      return new Response(
+        JSON.stringify({ error: 'The signed-in account does not match this payment' }),
+        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
     let member_id = null;
-    if (user_id) {
+    if (authenticatedUser) {
       const { data: member } = await supabaseClient
         .from('members')
         .select('id')
-        .eq('user_id', user_id)
+        .eq('user_id', authenticatedUser.id)
         .maybeSingle();
       member_id = member?.id || null;
     }
@@ -102,7 +111,7 @@ serve(async (req) => {
         payment_method: payment_method === 'mobile_money' ? 'mpesa' : 'card',
         payment_channel: payment_method,
         transaction_status: 'pending',
-        save_details: save_details || false,
+        save_details: Boolean(save_details && authenticatedUser && member_id),
         contribution_date: new Date().toISOString().split('T')[0]
       })
       .select()
@@ -163,14 +172,14 @@ serve(async (req) => {
     const paystackData = await paystackResponse.json();
 
     if (!paystackResponse.ok || !paystackData.status) {
-      console.error('Paystack error:', paystackData);
+      console.error('Paystack payment initialization failed');
       await supabaseClient
         .from('contributions')
         .update({ transaction_status: 'failed' })
         .eq('id', contribution.id);
 
       return new Response(
-        JSON.stringify({ error: paystackData.message || 'Payment initialization failed' }),
+        JSON.stringify({ error: 'Payment initialization failed' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }

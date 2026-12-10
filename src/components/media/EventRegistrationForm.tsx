@@ -151,6 +151,7 @@ export const EventRegistrationForm = ({
           user_id: registrationFor === 'self' ? user?.id : null,
           registered_by: user?.id || null,
           registration_type: registrationFor,
+          status: 'pending',
           ...formData,
         });
 
@@ -162,8 +163,8 @@ export const EventRegistrationForm = ({
       }
 
       toast({
-        title: "Registration Successful!",
-        description: `You've successfully registered for ${eventTitle}. Check your email for confirmation.`,
+        title: "Registration Received",
+        description: `Your registration for ${eventTitle} is awaiting confirmation.`,
       });
 
       navigate('/events');

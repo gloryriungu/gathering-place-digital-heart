@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { Resend } from "npm:resend@2.0.0";
+import { getAuthenticatedUser, isServiceRoleRequest } from "../_shared/auth.ts";
 
 const allowedOrigins = [
   'https://tot.co.ke',
@@ -20,6 +21,14 @@ function getCorsHeaders(req: Request) {
 }
 
 const resend = new Resend(Deno.env.get("RESEND_API_KEY"));
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+const escapeHtml = (value: string) => value
+  .replaceAll('&', '&amp;')
+  .replaceAll('<', '&lt;')
+  .replaceAll('>', '&gt;')
+  .replaceAll('"', '&quot;')
+  .replaceAll("'", '&#39;');
 
 serve(async (req) => {
   const corsHeaders = getCorsHeaders(req);
@@ -34,11 +43,23 @@ serve(async (req) => {
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
     );
 
-    const { action, orderId, accessToken, productId, customerEmail, userId } = await req.json();
+    const { action, orderId, accessToken } = await req.json();
 
     // Action: grant_access - Called after successful payment to create digital purchase record
     if (action === 'grant_access') {
-      console.log('Granting digital product access:', { orderId, productId, customerEmail });
+      if (!isServiceRoleRequest(req)) {
+        return new Response(
+          JSON.stringify({ error: 'Unauthorized' }),
+          { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (typeof orderId !== 'string' || !uuidPattern.test(orderId)) {
+        return new Response(
+          JSON.stringify({ error: 'Invalid order' }),
+          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
 
       // Get order details
       const { data: order, error: orderError } = await supabaseClient
@@ -47,42 +68,71 @@ serve(async (req) => {
         .eq('id', orderId)
         .single();
 
-      if (orderError) {
-        console.error('Order not found:', orderError);
+      if (orderError || !order) {
         return new Response(
           JSON.stringify({ error: 'Order not found' }),
           { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         );
       }
 
+      if (order.transaction_status !== 'completed') {
+        return new Response(
+          JSON.stringify({ error: 'Payment has not been confirmed' }),
+          { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
       // Get digital products from order items
       const orderItems = order.items as any[];
-      const digitalProducts: any[] = [];
+      const digitalProducts = new Map<string, { id: string; title: string; content_data: any; quantity: number }>();
 
       for (const item of orderItems) {
-        const productId = item.product_id || item.id;
-        console.log('Looking up product:', productId);
+        const itemProductId = item.product_id || item.id;
         
         const { data: product } = await supabaseClient
           .from('media_content')
-          .select('*')
-          .eq('id', productId)
+          .select('id, title, content_data')
+          .eq('id', itemProductId)
           .single();
 
         if (product) {
           const contentData = product.content_data as any;
           if (contentData?.is_digital) {
-            digitalProducts.push({
-              ...product,
-              quantity: item.quantity
-            });
+            digitalProducts.set(product.id, { ...product, quantity: item.quantity });
           }
         }
       }
 
       // Create digital purchase records for each digital product
-      const purchaseRecords = [];
-      for (const product of digitalProducts) {
+      const purchaseRecords: Array<{ id: string; access_token: string; product_title: string; file_path: string }> = [];
+      const newlyCreatedPurchases: typeof purchaseRecords = [];
+      for (const product of digitalProducts.values()) {
+        const { data: existingPurchase, error: existingError } = await supabaseClient
+          .from('digital_purchases')
+          .select('id, access_token')
+          .eq('order_id', order.id)
+          .eq('product_id', product.id)
+          .limit(1)
+          .maybeSingle();
+
+        if (existingError) {
+          console.error('Existing digital purchase lookup failed');
+          return new Response(
+            JSON.stringify({ error: 'Digital access could not be prepared' }),
+            { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+          );
+        }
+
+        if (existingPurchase) {
+          purchaseRecords.push({
+            id: existingPurchase.id,
+            access_token: existingPurchase.access_token,
+            product_title: product.title,
+            file_path: (product.content_data as any)?.digital_file_path || '',
+          });
+          continue;
+        }
+
         // Set expiry to 30 days from now
         const expiresAt = new Date();
         expiresAt.setDate(expiresAt.getDate() + 30);
@@ -93,7 +143,7 @@ serve(async (req) => {
         const { data: purchase, error: purchaseError } = await supabaseClient
           .from('digital_purchases')
           .insert({
-            user_id: order.user_id || userId || null,
+            user_id: order.user_id || null,
             product_id: product.id,
             order_id: orderId,
             customer_email: order.customer_email,
@@ -101,24 +151,25 @@ serve(async (req) => {
             download_expires_at: expiresAt.toISOString(),
             access_token: accessTokenGenerated
           })
-          .select()
+          .select('id, access_token')
           .single();
 
         if (purchaseError) {
-          console.error('Failed to create digital purchase:', purchaseError);
+          console.error('Digital purchase record could not be created');
         } else {
-          purchaseRecords.push({
-            ...purchase,
+          const record = {
+            id: purchase.id,
+            access_token: purchase.access_token,
             product_title: product.title,
-            file_path: (product.content_data as any)?.digital_file_path
-          });
+            file_path: (product.content_data as any)?.digital_file_path || '',
+          };
+          purchaseRecords.push(record);
+          newlyCreatedPurchases.push(record);
         }
       }
 
-      console.log('Digital access granted for products:', purchaseRecords.length);
-
       // Send email with download links if there are digital products
-      if (purchaseRecords.length > 0 && order.customer_email) {
+      if (newlyCreatedPurchases.length > 0 && order.customer_email) {
         try {
           const siteUrl = 'https://stg.tot.co.ke';
           
@@ -126,7 +177,7 @@ serve(async (req) => {
           const productListHtml = purchaseRecords.map(purchase => `
             <tr>
               <td style="padding: 12px; border-bottom: 1px solid #e5e5e5;">
-                <strong>${purchase.product_title}</strong>
+                <strong>${escapeHtml(purchase.product_title)}</strong>
               </td>
               <td style="padding: 12px; border-bottom: 1px solid #e5e5e5; text-align: center;">
                 5 downloads
@@ -147,11 +198,11 @@ serve(async (req) => {
             <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
               <div style="text-align: center; margin-bottom: 30px;">
                 <h1 style="color: #1a1a1a; margin-bottom: 10px;">🎉 Your Digital Purchase is Ready!</h1>
-                <p style="color: #666; font-size: 16px;">Thank you for your purchase, ${order.customer_name}!</p>
+                <p style="color: #666; font-size: 16px;">Thank you for your purchase, ${escapeHtml(order.customer_name || 'Friend')}!</p>
               </div>
               
               <div style="background-color: #f8f9fa; border-radius: 8px; padding: 20px; margin-bottom: 20px;">
-                <h2 style="color: #1a1a1a; margin-top: 0; font-size: 18px;">Order #${order.order_number}</h2>
+                <h2 style="color: #1a1a1a; margin-top: 0; font-size: 18px;">Order #${escapeHtml(order.order_number)}</h2>
                 <p style="margin-bottom: 0; color: #666;">Your digital products are now available for download.</p>
               </div>
               
@@ -169,7 +220,7 @@ serve(async (req) => {
               </table>
               
               <div style="text-align: center; margin: 30px 0;">
-                <a href="${siteUrl}/shop/verify?reference=${order.paystack_reference || order.transaction_reference}"
+                <a href="${siteUrl}/shop/verify?reference=${encodeURIComponent(order.id)}"
                    style="display: inline-block; background-color: #0070f3; color: white; padding: 14px 28px; text-decoration: none; border-radius: 6px; font-weight: 600; font-size: 16px;">
                   Download Your Products
                 </a>
@@ -189,18 +240,15 @@ serve(async (req) => {
             </html>
           `;
 
-          console.log('Sending email to:', order.customer_email);
-          const emailResponse = await resend.emails.send({
+          const { error: emailError } = await resend.emails.send({
             from: "TOT Store <info@tot.co.ke>",
             to: [order.customer_email],
             subject: `Your Digital Purchase is Ready - Order #${order.order_number}`,
             html: emailHtml,
           });
-          console.log('Resend API response:', JSON.stringify(emailResponse));
-
-          console.log('Email sent successfully:', emailResponse);
-        } catch (emailError) {
-          console.error('Failed to send email:', emailError);
+          if (emailError) console.error('Digital purchase email delivery failed');
+        } catch {
+          console.error('Digital purchase email delivery failed');
           // Don't fail the whole request if email fails
         }
       }
@@ -217,17 +265,21 @@ serve(async (req) => {
 
     // Action: get_download_url - Generate signed URL for downloading
     if (action === 'get_download_url') {
-      console.log('Generating download URL:', { accessToken, productId });
+      if (typeof accessToken !== 'string' || !uuidPattern.test(accessToken)) {
+        return new Response(
+          JSON.stringify({ error: 'Access not found or expired' }),
+          { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
 
       // Get digital purchase record
       const { data: purchase, error: purchaseError } = await supabaseClient
         .from('digital_purchases')
-        .select('*, media_content:product_id(*)')
+        .select('id, product_id, download_count, max_downloads, download_expires_at, media_content:product_id(id, title, content_data)')
         .eq('access_token', accessToken)
         .single();
 
       if (purchaseError || !purchase) {
-        console.error('Digital purchase not found:', purchaseError);
         return new Response(
           JSON.stringify({ error: 'Access not found or expired' }),
           { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -243,7 +295,8 @@ serve(async (req) => {
       }
 
       // Check if access expired
-      if (purchase.download_expires_at && new Date(purchase.download_expires_at) < new Date()) {
+      const expiryTime = purchase.download_expires_at ? new Date(purchase.download_expires_at).getTime() : null;
+      if (expiryTime !== null && (!Number.isFinite(expiryTime) || expiryTime <= Date.now())) {
         return new Response(
           JSON.stringify({ error: 'Download access has expired' }),
           { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -261,14 +314,24 @@ serve(async (req) => {
         );
       }
 
-      // Generate signed URL (valid for 1 hour)
+      const signedUrlLifetime = expiryTime === null
+        ? 3600
+        : Math.min(3600, Math.floor((expiryTime - Date.now()) / 1000));
+      if (signedUrlLifetime <= 0) {
+        return new Response(
+          JSON.stringify({ error: 'Download access has expired' }),
+          { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      // Keep the signed link valid only while the purchase entitlement remains valid.
       const { data: signedUrl, error: signedUrlError } = await supabaseClient
         .storage
         .from('digital-products')
-        .createSignedUrl(filePath, 3600);
+        .createSignedUrl(filePath, signedUrlLifetime);
 
       if (signedUrlError) {
-        console.error('Failed to generate signed URL:', signedUrlError);
+        console.error('Digital download link could not be generated');
         return new Response(
           JSON.stringify({ error: 'Failed to generate download link' }),
           { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -284,8 +347,6 @@ serve(async (req) => {
         })
         .eq('id', purchase.id);
 
-      console.log('Download URL generated successfully');
-
       return new Response(
         JSON.stringify({
           success: true,
@@ -300,17 +361,21 @@ serve(async (req) => {
 
     // Action: download_file - Stream file directly to client (avoids browser blocking)
     if (action === 'download_file') {
-      console.log('Downloading file:', { accessToken });
+      if (typeof accessToken !== 'string' || !uuidPattern.test(accessToken)) {
+        return new Response(
+          JSON.stringify({ error: 'Access not found or expired' }),
+          { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
 
       // Get digital purchase record
       const { data: purchase, error: purchaseError } = await supabaseClient
         .from('digital_purchases')
-        .select('*, media_content:product_id(*)')
+        .select('id, product_id, download_count, max_downloads, download_expires_at, media_content:product_id(id, title, content_data)')
         .eq('access_token', accessToken)
         .single();
 
       if (purchaseError || !purchase) {
-        console.error('Digital purchase not found:', purchaseError);
         return new Response(
           JSON.stringify({ error: 'Access not found or expired' }),
           { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -326,7 +391,7 @@ serve(async (req) => {
       }
 
       // Check if access expired
-      if (purchase.download_expires_at && new Date(purchase.download_expires_at) < new Date()) {
+      if (purchase.download_expires_at && new Date(purchase.download_expires_at).getTime() <= Date.now()) {
         return new Response(
           JSON.stringify({ error: 'Download access has expired' }),
           { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -351,7 +416,7 @@ serve(async (req) => {
         .download(filePath);
 
       if (fileError || !fileData) {
-        console.error('Failed to download file from storage:', fileError);
+        console.error('Digital file could not be downloaded');
         return new Response(
           JSON.stringify({ error: 'Failed to download file' }),
           { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -372,8 +437,6 @@ serve(async (req) => {
       const safeTitle = (product.title || 'download').replace(/[^a-zA-Z0-9\s-]/g, '').trim();
       const filename = `${safeTitle}.${fileExtension}`;
 
-      console.log('File download successful:', filename);
-
       // Return the file as a downloadable response
       return new Response(fileData, {
         headers: {
@@ -388,16 +451,20 @@ serve(async (req) => {
 
     // Action: read_file - Stream file for in-browser reading (does NOT count against download limit)
     if (action === 'read_file') {
-      console.log('Reading file in-browser:', { accessToken });
+      if (typeof accessToken !== 'string' || !uuidPattern.test(accessToken)) {
+        return new Response(
+          JSON.stringify({ error: 'Access not found or expired' }),
+          { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
 
       const { data: purchase, error: purchaseError } = await supabaseClient
         .from('digital_purchases')
-        .select('*, media_content:product_id(*)')
+        .select('id, product_id, download_expires_at, media_content:product_id(id, title, content_data)')
         .eq('access_token', accessToken)
         .single();
 
       if (purchaseError || !purchase) {
-        console.error('Digital purchase not found:', purchaseError);
         return new Response(
           JSON.stringify({ error: 'Access not found or expired' }),
           { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -405,7 +472,7 @@ serve(async (req) => {
       }
 
       // Check if access expired
-      if (purchase.download_expires_at && new Date(purchase.download_expires_at) < new Date()) {
+      if (purchase.download_expires_at && new Date(purchase.download_expires_at).getTime() <= Date.now()) {
         return new Response(
           JSON.stringify({ error: 'Access has expired' }),
           { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -429,14 +496,12 @@ serve(async (req) => {
         .download(filePath);
 
       if (fileError || !fileData) {
-        console.error('Failed to read file from storage:', fileError);
+        console.error('Digital file could not be loaded');
         return new Response(
           JSON.stringify({ error: 'Failed to load file' }),
           { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         );
       }
-
-      console.log('File read successful for in-browser viewing');
 
       // Return as inline PDF (not attachment) - does NOT increment download count
       return new Response(fileData, {
@@ -450,71 +515,51 @@ serve(async (req) => {
 
     // Action: get_user_downloads - Get all digital purchases for a user
     if (action === 'get_user_downloads') {
-      console.log('Getting user downloads:', { customerEmail, userId });
+      const user = await getAuthenticatedUser(req);
+      if (!user) {
+        return new Response(
+          JSON.stringify({ error: 'Authentication required' }),
+          { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
 
-      let query = supabaseClient
+      const purchaseColumns = 'id, access_token, download_count, max_downloads, download_expires_at, created_at, product_id, order_id, media_content:product_id(id, title, description, image_url, content_data)';
+      const { data: ownedPurchases, error: ownedError } = await supabaseClient
         .from('digital_purchases')
-        .select('*, media_content:product_id(id, title, description, image_url, content_data)');
-
-      if (userId) {
-        query = query.eq('user_id', userId);
-      } else if (customerEmail) {
-        query = query.eq('customer_email', customerEmail);
-      } else {
-        return new Response(
-          JSON.stringify({ error: 'User ID or email required' }),
-          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        );
-      }
-
-      const { data: purchases, error } = await query.order('created_at', { ascending: false });
-
-      if (error) {
-        console.error('Failed to fetch digital purchases:', error);
-        return new Response(
-          JSON.stringify({ error: 'Failed to fetch downloads' }),
-          { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        );
-      }
-
-      return new Response(
-        JSON.stringify({
-          success: true,
-          downloads: purchases || []
-        }),
-        { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
-    }
-
-    // Action: get_order_downloads - Get digital purchases for a specific order
-    if (action === 'get_order_downloads') {
-      console.log('Getting order downloads:', { orderId });
-
-      if (!orderId) {
-        return new Response(
-          JSON.stringify({ error: 'Order ID required' }),
-          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        );
-      }
-
-      const { data: purchases, error } = await supabaseClient
-        .from('digital_purchases')
-        .select('*, media_content:product_id(id, title, description, image_url)')
-        .eq('order_id', orderId)
+        .select(purchaseColumns)
+        .eq('user_id', user.id)
         .order('created_at', { ascending: false });
 
-      if (error) {
-        console.error('Failed to fetch order downloads:', error);
+      if (ownedError) {
+        console.error('Owned digital purchases could not be loaded');
         return new Response(
           JSON.stringify({ error: 'Failed to fetch downloads' }),
           { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         );
       }
 
+      let purchases = ownedPurchases || [];
+      if (user.email && user.email_confirmed_at) {
+        const { data: emailPurchases, error: emailError } = await supabaseClient
+          .from('digital_purchases')
+          .select(purchaseColumns)
+          .eq('customer_email', user.email.toLowerCase())
+          .order('created_at', { ascending: false });
+        if (emailError) {
+          console.error('Email-linked purchases could not be loaded');
+          return new Response(
+            JSON.stringify({ error: 'Failed to fetch downloads' }),
+            { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+          );
+        }
+        const purchaseIds = new Set(purchases.map((purchase) => purchase.id));
+        purchases = [...purchases, ...(emailPurchases || []).filter((purchase) => !purchaseIds.has(purchase.id))];
+      }
+
       return new Response(
         JSON.stringify({
           success: true,
-          downloads: purchases || []
+          downloads: purchases
         }),
         { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
@@ -525,11 +570,10 @@ serve(async (req) => {
       { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
 
-  } catch (error: unknown) {
-    console.error('Error in deliver-digital-product:', error);
-    const errorMessage = error instanceof Error ? error.message : 'Internal server error';
+  } catch {
+    console.error('Digital purchase request could not be processed');
     return new Response(
-      JSON.stringify({ error: errorMessage }),
+      JSON.stringify({ error: 'Digital purchase request could not be processed' }),
       { status: 500, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } }
     );
   }

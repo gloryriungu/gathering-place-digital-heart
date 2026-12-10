@@ -11,6 +11,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Search, RefreshCw, Eye } from "lucide-react";
 import { toast } from "sonner";
 import { format } from "date-fns";
+import { buildCsv } from "@/lib/securityOutput";
 
 interface WebhookLog {
   id: string;
@@ -119,10 +120,7 @@ export function PaystackWebhookLogs() {
       log.processing_error || 'None'
     ]);
 
-    const csvContent = [
-      headers.join(','),
-      ...rows.map(row => row.map(cell => `"${cell}"`).join(','))
-    ].join('\n');
+    const csvContent = buildCsv([headers, ...rows]);
 
     const blob = new Blob([csvContent], { type: 'text/csv' });
     const url = window.URL.createObjectURL(blob);

@@ -5,44 +5,11 @@ The recurring payments system automatically processes monthly contributions usin
 
 ## Prerequisites
 - Paystack live API keys configured in Supabase secrets
-- `pg_cron` and `pg_net` extensions enabled in Supabase
+- A trusted server-side scheduler with private secret storage
 
-## Setting Up the Cron Job
+## Configure the Monthly Job
 
-### Step 1: Enable Required Extensions
-Run this SQL in your Supabase SQL Editor:
-
-```sql
--- Enable pg_cron extension
-CREATE EXTENSION IF NOT EXISTS pg_cron;
-
--- Enable pg_net extension for HTTP requests
-CREATE EXTENSION IF NOT EXISTS pg_net;
-```
-
-### Step 2: Create the Cron Job
-Run this SQL to schedule the recurring payment processing:
-
-```sql
-SELECT cron.schedule(
-  'process-recurring-payments',
-  '0 2 1 * *', -- Run at 2 AM on the 1st of every month
-  $$
-  SELECT
-    net.http_post(
-      url:='https://zkbeoqskfeyqtyjtpufj.supabase.co/functions/v1/process-recurring-payments',
-      headers:='{"Content-Type": "application/json", "Authorization": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InprYmVvcXNrZmV5cXR5anRwdWZqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTM4ODMyMjAsImV4cCI6MjA2OTQ1OTIyMH0.T__h5xs4QS2s5TAlQLc2i-ZNTUzJN7kwyOIgtuNTsV4"}'::jsonb
-    ) as request_id;
-  $$
-);
-```
-
-### Step 3: Verify the Cron Job
-Check that the cron job was created:
-
-```sql
-SELECT * FROM cron.job;
-```
+Schedule a POST request to `https://pinabsakzzjcnkyoenpk.supabase.co/functions/v1/process-recurring-payments` for 2 AM UTC on the first day of each month. The function accepts only the private service-role credential. Store that credential in the scheduler's secret manager; never put it in browser code, SQL job text, or source control. The public anon/publishable key cannot authorize payment processing.
 
 ## How It Works
 
@@ -81,10 +48,12 @@ Users can manage their recurring giving from the Dashboard:
 
 To manually trigger the payment processing (for testing):
 
+Use a trusted server-side tool with `SUPABASE_SERVICE_ROLE_KEY` supplied from private environment storage:
+
 ```bash
 curl -X POST \
-  'https://zkbeoqskfeyqtyjtpufj.supabase.co/functions/v1/process-recurring-payments' \
-  -H 'Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InprYmVvcXNrZmV5cXR5anRwdWZqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTM4ODMyMjAsImV4cCI6MjA2OTQ1OTIyMH0.T__h5xs4QS2s5TAlQLc2i-ZNTUzJN7kwyOIgtuNTsV4' \
+  'https://pinabsakzzjcnkyoenpk.supabase.co/functions/v1/process-recurring-payments' \
+  -H "Authorization: Bearer ${SUPABASE_SERVICE_ROLE_KEY}" \
   -H 'Content-Type: application/json'
 ```
 

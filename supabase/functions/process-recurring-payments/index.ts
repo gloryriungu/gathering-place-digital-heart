@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { isServiceRoleRequest } from "../_shared/auth.ts";
 
 const allowedOrigins = [
   'https://tot.co.ke',
@@ -23,6 +24,20 @@ serve(async (req) => {
 
   if (req.method === 'OPTIONS') {
     return new Response(null, { headers: corsHeaders });
+  }
+
+  if (req.method !== 'POST') {
+    return new Response(JSON.stringify({ error: 'Method not allowed' }), {
+      status: 405,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  }
+
+  if (!isServiceRoleRequest(req)) {
+    return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+      status: 401,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
   }
 
   try {
@@ -124,9 +139,9 @@ serve(async (req) => {
           results.errors.push(`Contribution ${contribution.id}: ${paystackData.message || 'Payment failed'}`);
         }
       } catch (error: any) {
-        console.error(`Error processing contribution ${contribution.id}:`, error);
+        console.error("Recurring contribution processing failed");
         results.failed++;
-        results.errors.push(`Contribution ${contribution.id}: ${error.message}`);
+        results.errors.push('A recurring contribution could not be processed.');
       }
     }
 

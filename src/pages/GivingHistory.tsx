@@ -14,6 +14,7 @@ import { format } from "date-fns";
 import { TrendingUp, Calendar, DollarSign, ArrowLeft, Download, Filter, X, FileText } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { SEO } from "@/components/SEO";
+import { buildCsv } from "@/lib/securityOutput";
 import jsPDF from "jspdf";
 import "jspdf-autotable";
 
@@ -172,7 +173,7 @@ export default function GivingHistory() {
       c.transaction_reference || c.paystack_reference || ""
     ]);
 
-    const csv = [headers, ...rows].map(row => row.join(",")).join("\n");
+    const csv = buildCsv([headers, ...rows]);
     const blob = new Blob([csv], { type: "text/csv" });
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement("a");

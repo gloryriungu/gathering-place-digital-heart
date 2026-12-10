@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { formatAmount, getContributionTypeLabel, getPaymentMethodLabel } from "@/lib/paystack";
+import { buildCsv } from "@/lib/securityOutput";
 import { format } from "date-fns";
 import { Download, TrendingUp, DollarSign, Users, RefreshCw } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -117,7 +118,7 @@ export const RealTimeGivingDashboard = () => {
   };
 
   const exportData = () => {
-    const csv = [
+    const csv = buildCsv([
       ['Date', 'Name', 'Email', 'Phone', 'Type', 'Amount', 'Method', 'Status', 'Reference'],
       ...filteredContributions.map(c => [
         format(new Date(c.created_at), 'yyyy-MM-dd HH:mm:ss'),
@@ -130,7 +131,7 @@ export const RealTimeGivingDashboard = () => {
         c.transaction_status,
         c.transaction_reference || ''
       ])
-    ].map(row => row.join(',')).join('\n');
+    ]);
 
     const blob = new Blob([csv], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);

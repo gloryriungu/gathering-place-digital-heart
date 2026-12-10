@@ -23,6 +23,13 @@ interface SendCampaignRequest {
   campaign_id: string;
 }
 
+const escapeHtml = (value: string) => value
+  .replaceAll('&', '&amp;')
+  .replaceAll('<', '&lt;')
+  .replaceAll('>', '&gt;')
+  .replaceAll('"', '&quot;')
+  .replaceAll("'", '&#39;');
+
 const handler = async (req: Request): Promise<Response> => {
   const corsHeaders = getCorsHeaders(req);
 
@@ -123,10 +130,10 @@ const handler = async (req: Request): Promise<Response> => {
     for (const subscriber of validSubscribers) {
       try {
         const personalizedHtml = campaign.html_content
-          .replace(/\{\{first_name\}\}/g, subscriber.first_name || 'there')
-          .replace(/\{\{last_name\}\}/g, subscriber.last_name || '');
+          .replace(/\{\{first_name\}\}/g, escapeHtml(subscriber.first_name || 'there'))
+          .replace(/\{\{last_name\}\}/g, escapeHtml(subscriber.last_name || ''));
 
-        const { data, error } = await resend.emails.send({
+        const { error } = await resend.emails.send({
           from: 'Mountain of Blessings <info@tot.co.ke>',
           to: [subscriber.email],
           subject: campaign.subject,
@@ -148,10 +155,10 @@ const handler = async (req: Request): Promise<Response> => {
           .eq('email', subscriber.email);
 
         successCount++;
-        console.log(`Sent to ${subscriber.email}: ${data?.id}`);
+        console.log("Campaign email delivered");
 
-      } catch (error: any) {
-        console.error(`Failed to send to ${subscriber.email}:`, error);
+      } catch {
+        console.error("Campaign email delivery failed");
         failureCount++;
       }
 
@@ -176,11 +183,11 @@ const handler = async (req: Request): Promise<Response> => {
       { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
 
-  } catch (error: any) {
-    console.error('Error sending campaign:', error);
+  } catch {
+    console.error('Campaign request could not be processed');
     
     return new Response(
-      JSON.stringify({ error: error.message }),
+      JSON.stringify({ error: 'Campaign request could not be processed' }),
       { status: 500, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } }
     );
   }

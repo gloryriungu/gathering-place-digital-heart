@@ -8,6 +8,7 @@ import { LocationAnalytics } from "./LocationAnalytics";
 import { OccupationAnalytics } from "./OccupationAnalytics";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
+import { buildCsv } from "@/lib/securityOutput";
 
 export const DemographicsAnalytics = () => {
   const [timeRange, setTimeRange] = useState("all");
@@ -125,15 +126,15 @@ export const DemographicsAnalytics = () => {
   };
 
   const exportData = () => {
-    const csvContent = [
-      "Location Data",
-      "County,Count,Percentage",
-      ...locationData.map(d => `${d.county},${d.count},${d.percentage.toFixed(2)}`),
-      "",
-      "Occupation Data",
-      "Occupation,Count,Percentage",
-      ...occupationData.map(d => `${d.occupation},${d.count},${d.percentage.toFixed(2)}`),
-    ].join("\n");
+    const csvContent = buildCsv([
+      ["Location Data"],
+      ["County", "Count", "Percentage"],
+      ...locationData.map(d => [d.county, d.count, d.percentage.toFixed(2)]),
+      [],
+      ["Occupation Data"],
+      ["Occupation", "Count", "Percentage"],
+      ...occupationData.map(d => [d.occupation, d.count, d.percentage.toFixed(2)]),
+    ]);
 
     const blob = new Blob([csvContent], { type: "text/csv" });
     const url = URL.createObjectURL(blob);

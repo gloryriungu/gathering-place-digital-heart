@@ -1,3 +1,3 @@
 # Project engineering rules
 
-- Use one shared CSV serializer for browser exports so spreadsheet formula protection stays consistent across pages.
+- Use `src/lib/securityOutput.ts` for browser HTML and CSV escaping so output protections stay consistent across pages.

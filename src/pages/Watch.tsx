@@ -11,6 +11,7 @@ import { useAuth } from "@/components/auth/AuthProvider";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
+import { isPublicWatchSectionVisible } from "@/lib/watchVisibility";
 
 interface WatchPageData {
   hero_title: string;
@@ -255,6 +256,7 @@ const Watch = () => {
       )}
       <div className="pt-20">
         {/* Hero Section */}
+        {(canManageLive || isPublicWatchSectionVisible(isLive, liveStreamUrl)) && (
         <section className="relative bg-plum-deep text-cream overflow-hidden min-h-[calc(100vh-5rem)] flex items-center">
           {watchData.hero_poster_url &&
           <div className="absolute inset-0">
@@ -290,6 +292,7 @@ const Watch = () => {
             </div>
           </div>
         </section>
+        )}
 
         <section id="recent-messages" className="py-20 bg-lavender">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">

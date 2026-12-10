@@ -8,6 +8,7 @@ import { EventsManager } from "@/components/media/EventsManager";
 import { ShopManager } from "@/components/media/ShopManager";
 import { HeroContentManager } from "@/components/media/HeroContentManager";
 import { AnnouncementsManager } from "@/components/media/AnnouncementsManager";
+import { QuickAnnouncementManager } from "@/components/media/QuickAnnouncementManager";
 import { WatchPageManager } from "@/components/media/WatchPageManager";
 import { EventRegistrationsManager } from "@/components/media/EventRegistrationsManager";
 import { MediaAnalytics } from "@/components/media/MediaAnalytics";
@@ -31,6 +32,7 @@ const MediaDashboard = () => {
     { value: "shop", label: "Shop", icon: ShoppingBag },
     { value: "hero", label: "Homepage", icon: Home },
     { value: "announcements", label: "Announcements", icon: Megaphone },
+    { value: "quick-announcement", label: "Quick Banner", icon: Megaphone },
     { value: "watch", label: "Watch Page", icon: Play },
     { value: "analytics", label: "Analytics", icon: BarChart3 },
     { value: "requisitions", label: "Requisitions", icon: FileText },
@@ -247,6 +249,10 @@ const MediaDashboard = () => {
 
                   <TabsContent value="announcements">
                     <AnnouncementsManager />
+                  </TabsContent>
+
+                  <TabsContent value="quick-announcement">
+                    <QuickAnnouncementManager />
                   </TabsContent>
 
                   <TabsContent value="watch">

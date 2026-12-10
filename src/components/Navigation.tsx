@@ -18,10 +18,10 @@
  * - Semi-transparent background with backdrop blur
  */
 
-import { useState, memo, useCallback } from "react";
+import { useState, memo, useCallback, useRef } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { Menu, X, ChevronDown, ShoppingCart, Heart } from "lucide-react";
+import { Menu, X, ChevronDown, ShoppingCart, Heart, Megaphone } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -37,6 +37,8 @@ import { PortalSwitcher } from "@/components/shared/PortalSwitcher";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { useFeatureFlags } from "@/hooks/useFeatureFlags";
 import { useLiveStatus } from "@/hooks/useLiveStatus";
+import { useQuickAnnouncement } from "@/hooks/useQuickAnnouncement";
+import { isQuickAnnouncementVisible } from "@/lib/quickAnnouncement";
 
 const LiveBadge = () => (
   <span
@@ -64,6 +66,20 @@ export const Navigation = memo(() => {
   const { isVisible } = useFeatureFlags();
   const { socialLinks } = useSocialMedia();
   const isLive = useLiveStatus();
+  const { data: announcement } = useQuickAnnouncement();
+  const showAnnouncement = isQuickAnnouncementVisible(announcement?.enabled || false, announcement?.message || "");
+  const announcementRef = useRef<HTMLDivElement>(null);
+  const [announcementHeight, setAnnouncementHeight] = useState(0);
+
+  useEffect(() => {
+    const element = announcementRef.current;
+    if (!showAnnouncement || !element) { setAnnouncementHeight(0); return; }
+    const update = () => setAnnouncementHeight(element.getBoundingClientRect().height);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [showAnnouncement, announcement?.message]);
 
 
   useEffect(() => {
@@ -169,7 +185,18 @@ export const Navigation = memo(() => {
   const navHidden = isHome && !heroRevealed;
 
   return (
+    <>
+    <div aria-hidden="true" style={{ height: announcementHeight }} />
     <nav className={`fixed top-0 w-full z-50 bg-primary/95 backdrop-blur-md border-b border-primary-foreground/10 transition-all duration-500 ${navHidden ? "-translate-y-full opacity-0 pointer-events-none" : "translate-y-0 opacity-100"}`}>
+      {showAnnouncement && (
+        <div ref={announcementRef} role="status" aria-label="Quick announcement"
+          className="w-full bg-gradient-amber text-accent-foreground px-4 py-2.5 sm:px-6">
+          <div className="flex items-center justify-center gap-3">
+            <Megaphone className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <p className="min-w-0 break-words text-center text-sm font-semibold leading-6">{announcement?.message}</p>
+          </div>
+        </div>
+      )}
       <div className="w-full px-3 sm:px-5 lg:px-7 xl:px-10 2xl:px-14">
         <div className="flex justify-between items-center h-20 gap-2 sm:gap-3 lg:gap-4">
           {/* Logo + brand identity */}
@@ -287,7 +314,7 @@ export const Navigation = memo(() => {
 
         {/* Mobile Navigation */}
         {isOpen && (
-          <div className="lg:hidden bg-primary backdrop-blur-md max-h-[calc(100vh-5rem)] overflow-y-auto">
+          <div className="lg:hidden bg-primary backdrop-blur-md overflow-y-auto" style={{ maxHeight: `calc(100dvh - 5rem - ${announcementHeight}px)` }}>
             <div className="px-2 pt-2 pb-6 space-y-4">
               {navItems.map((item) => (
                 <Link
@@ -389,6 +416,7 @@ export const Navigation = memo(() => {
         )}
       </div>
     </nav>
+    </>
   );
 });
 

@@ -153,20 +153,12 @@ export const Hero = memo(() => {
     cta1_text: "JOIN US THIS SUNDAY",
     cta2_text: "WATCH LIVE",
     video_url: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
-    image_url: "https://images.unsplash.com/photo-1506744038136-46273834b3fb?ixlib=rb-4.0.3&auto=format&fit=crop&w=2000&q=80"
   };
 
   const content = heroContent?.content_data || defaultContent;
   const backgroundVideo = (content as any).background_video || (content as any).video_url || defaultContent.video_url;
-  const backgroundImage = (content as any).background_image || (content as any).image_url || defaultContent.image_url;
 
   return <section onClick={reveal} className="relative min-h-screen bg-primary text-primary-foreground overflow-hidden">
-      {/* Background Image (immediate) */}
-      <div 
-        className="absolute inset-0 bg-cover bg-center bg-no-repeat transition-opacity duration-300"
-        style={{ backgroundImage: `url('${backgroundImage}')` }}
-      />
-      
       {/* Background Video (lazy loaded) */}
       {!loading && (
         <video 
